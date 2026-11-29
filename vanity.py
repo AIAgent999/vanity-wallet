@@ -11,14 +11,51 @@ Usage:
   python vanity.py --prefix 666 --suffix 888
   python vanity.py --contains 5201314
   python vanity.py --mnemonic --prefix 8888     # 12-word mnemonic wallets
+  python vanity.py --prefix 88888 --balance     # also query the found wallet's balances
+  python vanity.py --check 0xYourAddress        # only query an address's balances
 
 Found wallets are appended to found.txt (address + private key,
 plus the mnemonic in --mnemonic mode).
 Treat found.txt like cash: anyone who reads it owns the wallet.
 """
-import argparse, hashlib, hmac as hmac_mod, os, sys, time
+import argparse, hashlib, hmac as hmac_mod, json, os, sys, time
+import urllib.request
 import coincurve
 from Crypto.Hash import keccak
+
+# Native-coin balance endpoints per chain (public RPCs, read-only eth_getBalance)
+CHAIN_RPCS = {
+    "BSC":      (["https://bsc-dataseed.bnbchain.org", "https://bsc-dataseed1.bnbchain.org"], "BNB"),
+    "Ethereum": (["https://ethereum.publicnode.com", "https://eth.llamarpc.com"], "ETH"),
+    "Base":     (["https://mainnet.base.org", "https://base.publicnode.com"], "ETH"),
+    "Polygon":  (["https://polygon-rpc.com", "https://polygon.publicnode.com"], "POL"),
+}
+
+def query_balances(addr: str) -> dict:
+    """Return {chain: balance_float or None} for the native coin. None = query failed."""
+    out = {}
+    for chain, (urls, _sym) in CHAIN_RPCS.items():
+        value = None
+        for url in urls:
+            try:
+                body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance",
+                                   "params": [addr, "latest"]}).encode()
+                req = urllib.request.Request(url, data=body,
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    value = int(json.load(r)["result"], 16) / 1e18
+                break
+            except Exception:
+                continue
+        out[chain] = value
+    return out
+
+def format_balances(addr: str) -> str:
+    parts = []
+    for chain, bal in query_balances(addr).items():
+        sym = CHAIN_RPCS[chain][1]
+        parts.append(f"{chain}: {'query failed' if bal is None else f'{bal:.6f} {sym}'}")
+    return " | ".join(parts)
 
 GROUP_ORDER = int.from_bytes(coincurve.utils.GROUP_ORDER, "big")
 HARDENED = 0x80000000
@@ -59,7 +96,17 @@ def main():
     ap.add_argument("--mnemonic", action="store_true",
                     help="generate BIP39 12-word mnemonic wallets (path m/44'/60'/0'/0/0) instead of raw private keys; slower")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "found.txt"))
+    ap.add_argument("--balance", action="store_true",
+                    help="when a matching wallet is found, also query its native-coin balance on BSC/Ethereum/Base/Polygon and save it with the wallet")
+    ap.add_argument("--check", metavar="ADDRESS",
+                    help="only query this address's balances on BSC/Ethereum/Base/Polygon, then exit")
     args = ap.parse_args()
+
+    if args.check:
+        if not (args.check.startswith("0x") and len(args.check) == 42):
+            sys.exit("--check needs a full 0x address (42 chars)")
+        print(f"{args.check}\n  {format_balances(args.check)}")
+        return
 
     for name in ("prefix", "suffix", "contains"):
         v = getattr(args, name).lower()
@@ -109,6 +156,10 @@ def main():
             line = f"address: {addr}\nprivate_key: 0x{secret:064x}\n"
             if words:
                 line += f"mnemonic: {words}\nderivation_path: m/44'/60'/0'/0/0\n"
+            if args.balance:
+                bal = format_balances(addr)
+                line += f"balances: {bal}\n"
+                print(f"  balances: {bal}", flush=True)
             line += "---\n"
             with open(args.out, "a") as f:
                 f.write(line)

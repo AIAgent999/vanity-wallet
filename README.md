@@ -32,6 +32,18 @@ python3 -m venv venv
 
 助记词模式每个候选都要做一遍种子派生，速度约为普通模式的 1/20，只建议筛 4 位及以下图案。
 
+## 查余额
+
+```bash
+# 生成时顺带查：命中钱包后自动查询并把余额一起存进 found.txt
+./venv/bin/python vanity.py --prefix 88888 --balance
+
+# 单独查任意地址在 BSC / Ethereum / Base / Polygon 上的原生币余额
+./venv/bin/python vanity.py --check 0x你的地址
+```
+
+只查各链的原生币（BNB / ETH / POL，走公开 RPC 的 eth_getBalance）；某个链查不到会显示 query failed，不影响生成和保存。代币（ERC-20）余额不在此功能范围内，可用 Debank 等工具按地址查看。
+
 命中的钱包会追加写入 `found.txt`（地址 + 私钥），文件权限自动设为 600。
 
 ## 难度参考
