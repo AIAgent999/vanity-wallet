@@ -1,0 +1,4 @@
+found.txt
+venv/
+__pycache__/
+*.muse-github-snapshot-sync.json
