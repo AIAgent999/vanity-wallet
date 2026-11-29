@@ -24,7 +24,13 @@ python3 -m venv venv
 
 # 地址中间包含 5201314
 ./venv/bin/python vanity.py --contains 5201314
+
+# 助记词模式：生成 12 词助记词钱包（BIP39，派生路径 m/44'/60'/0'/0/0，
+# 与 MetaMask 默认第一个账户一致，导入助记词即可看到该地址）
+./venv/bin/python vanity.py --mnemonic --prefix 8888
 ```
+
+助记词模式每个候选都要做一遍种子派生，速度约为普通模式的 1/20，只建议筛 4 位及以下图案。
 
 命中的钱包会追加写入 `found.txt`（地址 + 私钥），文件权限自动设为 600。
 
