@@ -14,6 +14,8 @@ Usage:
   python vanity.py --prefix 88888 --balance     # also query the found wallet's balances
   python vanity.py --check 0xYourAddress        # only query an address's balances
   python vanity.py --check-file my_wallets.txt  # batch-query addresses listed in a file
+  python vanity.py --bulk 1000                  # bulk-generate 1000 wallets, save all keys
+  python vanity.py --bulk 100 --mnemonic        # bulk-generate 100 mnemonic wallets
 
 Found wallets are appended to found.txt (address + private key,
 plus the mnemonic in --mnemonic mode).
@@ -153,7 +155,36 @@ def main():
                     help="only query this address's balances on BSC/Ethereum/Base/Polygon, then exit")
     ap.add_argument("--check-file", metavar="FILE",
                     help="query balances for every address listed in FILE (one 0x address per line), then exit")
+    ap.add_argument("--bulk", type=int, metavar="N",
+                    help="bulk mode: generate N wallets (no pattern) and save ALL of them (address + private key, plus mnemonic with --mnemonic) to the output file")
     args = ap.parse_args()
+
+    if args.bulk:
+        if args.bulk < 1:
+            sys.exit("--bulk needs N >= 1")
+        mnemo_b = None
+        if args.mnemonic:
+            from mnemonic import Mnemonic
+            mnemo_b = Mnemonic("english")
+        t0 = time.time()
+        with open(args.out, "a") as f:
+            for i in range(1, args.bulk + 1):
+                if mnemo_b:
+                    words_b = mnemo_b.generate(strength=128)
+                    secret_b = int.from_bytes(mnemonic_account_key(words_b), "big")
+                else:
+                    words_b = None
+                    secret_b = int.from_bytes(os.urandom(32), "big") % (GROUP_ORDER - 1) + 1
+                addr_b = address_of(coincurve.PrivateKey(secret_b.to_bytes(32, "big")))
+                f.write(f"address: {addr_b}\nprivate_key: 0x{secret_b:064x}\n")
+                if words_b:
+                    f.write(f"mnemonic: {words_b}\nderivation_path: m/44'/60'/0'/0/0\n")
+                f.write("---\n")
+                if i % 100 == 0 or i == args.bulk:
+                    print(f"  {i:,}/{args.bulk:,} generated ({i/(time.time()-t0):,.0f}/s)", flush=True)
+        os.chmod(args.out, 0o600)
+        print(f"done: {args.bulk:,} wallets saved to {args.out} in {time.time()-t0:.1f}s")
+        return
 
     if args.check:
         if not (args.check.startswith("0x") and len(args.check) == 42):
