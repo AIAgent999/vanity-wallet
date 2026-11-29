@@ -13,6 +13,7 @@ Usage:
   python vanity.py --mnemonic --prefix 8888     # 12-word mnemonic wallets
   python vanity.py --prefix 88888 --balance     # also query the found wallet's balances
   python vanity.py --check 0xYourAddress        # only query an address's balances
+  python vanity.py --check-file my_wallets.txt  # batch-query addresses listed in a file
 
 Found wallets are appended to found.txt (address + private key,
 plus the mnemonic in --mnemonic mode).
@@ -57,6 +58,56 @@ def format_balances(addr: str) -> str:
         parts.append(f"{chain}: {'query failed' if bal is None else f'{bal:.6f} {sym}'}")
     return " | ".join(parts)
 
+def batch_balances(addrs: list, chain: str) -> list:
+    """Batch eth_getBalance for many addresses on one chain (one JSON-RPC batch call).
+    Returns a list of floats / None aligned with addrs; None entries = query failed."""
+    urls, _sym = CHAIN_RPCS[chain]
+    for url in urls:
+        try:
+            payload = [{"jsonrpc": "2.0", "id": i, "method": "eth_getBalance",
+                        "params": [a, "latest"]} for i, a in enumerate(addrs)]
+            req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                resp = json.load(r)
+            out = [None] * len(addrs)
+            for item in resp:
+                if "result" in item:
+                    out[item["id"]] = int(item["result"], 16) / 1e18
+            return out
+        except Exception:
+            continue
+    return [None] * len(addrs)
+
+def check_file(path: str):
+    addrs = []
+    with open(path) as f:
+        for raw in f:
+            a = raw.strip()
+            if not a or a.startswith("#"):
+                continue
+            if a.startswith("0x") and len(a) == 42:
+                addrs.append(a)
+            else:
+                print(f"skip invalid line: {a}")
+    if not addrs:
+        sys.exit("no valid addresses in file")
+    print(f"{len(addrs)} address(es)\n")
+    per_chain = {chain: batch_balances(addrs, chain) for chain in CHAIN_RPCS}
+    nonzero = 0
+    for i, a in enumerate(addrs):
+        cells = []
+        for chain, (_urls, sym) in CHAIN_RPCS.items():
+            bal = per_chain[chain][i]
+            if bal is None:
+                cells.append(f"{chain}: query failed")
+            else:
+                cells.append(f"{chain}: {bal:.6f} {sym}")
+                if bal > 0:
+                    nonzero += 1
+        print(f"{a}\n  {' | '.join(cells)}")
+    print(f"\nnon-zero balances: {nonzero}")
+
 GROUP_ORDER = int.from_bytes(coincurve.utils.GROUP_ORDER, "big")
 HARDENED = 0x80000000
 
@@ -100,12 +151,17 @@ def main():
                     help="when a matching wallet is found, also query its native-coin balance on BSC/Ethereum/Base/Polygon and save it with the wallet")
     ap.add_argument("--check", metavar="ADDRESS",
                     help="only query this address's balances on BSC/Ethereum/Base/Polygon, then exit")
+    ap.add_argument("--check-file", metavar="FILE",
+                    help="query balances for every address listed in FILE (one 0x address per line), then exit")
     args = ap.parse_args()
 
     if args.check:
         if not (args.check.startswith("0x") and len(args.check) == 42):
             sys.exit("--check needs a full 0x address (42 chars)")
         print(f"{args.check}\n  {format_balances(args.check)}")
+        return
+    if args.check_file:
+        check_file(args.check_file)
         return
 
     for name in ("prefix", "suffix", "contains"):

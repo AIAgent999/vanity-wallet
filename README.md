@@ -40,6 +40,9 @@ python3 -m venv venv
 
 # 单独查任意地址在 BSC / Ethereum / Base / Polygon 上的原生币余额
 ./venv/bin/python vanity.py --check 0x你的地址
+
+# 批量查自己的一批地址：文件里一行一个地址（# 开头是注释，空行和无效行自动跳过）
+./venv/bin/python vanity.py --check-file my_wallets.txt
 ```
 
 只查各链的原生币（BNB / ETH / POL，走公开 RPC 的 eth_getBalance）；某个链查不到会显示 query failed，不影响生成和保存。代币（ERC-20）余额不在此功能范围内，可用 Debank 等工具按地址查看。
